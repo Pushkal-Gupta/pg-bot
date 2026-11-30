@@ -160,7 +160,14 @@ function expectedOSS() {
   }
   return copy;
 }
-const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// canonical (key-order-insensitive) deep compare: the serialized PR objects use
+// the file's key order (n, closes, s, t) while the intended objects are built in
+// a different order, so a raw JSON.stringify would mismatch on identical data.
+const canon = (x) => Array.isArray(x) ? x.map(canon)
+  : (x && typeof x === 'object')
+    ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, canon(x[k])]))
+    : x;
+const eq = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
 
 (async () => {
   if (!TOKEN) { console.error('no GH_TOKEN/GITHUB_TOKEN set'); process.exit(DRY ? 0 : 2); }
