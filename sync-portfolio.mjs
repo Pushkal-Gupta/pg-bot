@@ -3,7 +3,8 @@
 // upstream PR activity. It edits the live index.html SURGICALLY -- it never
 // reformats the hand-authored file. It only:
 //   1) flips a PR's state (open/approved -> merged, etc.) in place,
-//   2) appends genuinely new merged/approved PRs to the right repo card,
+//   2) appends genuinely new PRs (merged, approved, or open non-draft -- never
+//      closed/rejected or still-draft) to the right repo card,
 //   3) re-syncs the two hard-coded count figures (merged patches, issues).
 // Every hand-written blurb and PR title is preserved. After editing it re-parses
 // the result and deep-compares to the intended data; a mismatch aborts the write.
@@ -64,7 +65,7 @@ const PR_QUERY = `query($q:String!,$cursor:String){
   search(query:$q, type:ISSUE, first:100, after:$cursor){
     pageInfo{ hasNextPage endCursor }
     nodes{ ... on PullRequest {
-      number title merged reviewDecision
+      number title merged reviewDecision state isDraft
       repository{ nameWithOwner }
       closingIssuesReferences(first:1){ nodes{ number } }
     } }
@@ -79,7 +80,7 @@ async function fetchPrs(repo) {
       if (!n || !n.number) continue;
       const s = n.merged ? 'merged' : (n.reviewDecision === 'APPROVED' ? 'approved' : 'open');
       const closes = n.closingIssuesReferences?.nodes?.[0]?.number;
-      out.set(n.number, { s, title: n.title, closes: closes ? String(closes) : undefined });
+      out.set(n.number, { s, title: n.title, closes: closes ? String(closes) : undefined, state: n.state, isDraft: n.isDraft });
     }
     cursor = d.search.pageInfo.hasNextPage ? d.search.pageInfo.endCursor : null;
   } while (cursor);
@@ -101,7 +102,9 @@ async function plan() {
       if (up && up.s !== p.s) { flips.push({ repo: o.repo, n: p.n, from: p.s, to: up.s }); changes.push(`${o.repo}#${p.n}: ${p.s} -> ${up.s}`); }
     }
     const fresh = [...live.entries()]
-      .filter(([n, up]) => !known.has(n) && (up.s === 'merged' || up.s === 'approved'))
+      .filter(([n, up]) => !known.has(n) && (
+        up.s === 'merged' || up.s === 'approved' || (up.state === 'OPEN' && !up.isDraft)
+      ))
       .sort((a, b) => a[0] - b[0]); // ascending so repeated unshift leaves newest first
     for (const [n, up] of fresh) {
       const pr = { n, s: up.s, t: up.title };
